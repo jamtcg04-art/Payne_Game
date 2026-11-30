@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Static Hours</title>
+<style>
+  :root { --amber:#e8a553; --ink:#05070a; --teal:#5fb7c4; --red:#b3202a; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--ink); color:#d8d2c4; font-family: Georgia, 'Times New Roman', serif; overflow:hidden; }
+  canvas#game { position:fixed; inset:0; width:100vw; height:100vh; display:block; }
+  .panel { position:fixed; inset:0; display:none; align-items:center; justify-content:center; flex-direction:column; background:rgba(3,5,8,.82); text-align:center; z-index:10; }
+  .panel.on { display:flex; }
+  h1 { font-weight:normal; letter-spacing:.35em; font-size:clamp(28px,6vw,64px); margin:0 0 6px; color:var(--amber); text-shadow:0 0 24px rgba(232,165,83,.35); }
+  .sub { letter-spacing:.2em; font-size:13px; opacity:.6; margin-bottom:28px; text-transform:uppercase; }
+  button { background:transparent; color:var(--amber); border:1px solid var(--amber); padding:12px 34px; font:inherit; letter-spacing:.25em; text-transform:uppercase; cursor:pointer; }
+  button:hover:not(:disabled) { background:var(--amber); color:var(--ink); }
+  button:disabled { opacity:.4; cursor:default; }
+  .opts { display:grid; grid-template-columns:auto auto; gap:10px 18px; margin:26px 0; font-size:14px; align-items:center; text-align:left; }
+  .opts label { opacity:.85; }
+  .keys { font-size:12px; opacity:.55; max-width:560px; line-height:1.7; margin-top:26px; }
+  #loadStatus { margin-top:14px; font-size:12px; opacity:.6; min-height:16px; }
+  #hud { position:fixed; inset:0; pointer-events:none; display:none; font-family: 'Courier New', monospace; }
+  #hud.on { display:block; }
+  #xhair { position:absolute; left:50%; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px; opacity:.85; transition:transform .1s; }
+  #xhair::before, #xhair::after { content:''; position:absolute; background:#e9e3d2; }
+  #xhair::before { left:10px; top:0; width:2px; height:22px; -webkit-mask:linear-gradient(#000 0 7px,transparent 7px 15px,#000 15px); mask:linear-gradient(#000 0 7px,transparent 7px 15px,#000 15px); }
+  #xhair::after { top:10px; left:0; height:2px; width:22px; -webkit-mask:linear-gradient(90deg,#000 0 7px,transparent 7px 15px,#000 15px); mask:linear-gradient(90deg,#000 0 7px,transparent 7px 15px,#000 15px); }
+  #xhair.aim { transform:scale(.7); }
+  #hitmarker { position:absolute; left:50%; top:50%; width:30px; height:30px; margin:-15px 0 0 -15px; border:2px solid var(--red); transform:rotate(45deg); opacity:0; }
+  #hitmarker.on { opacity:.9; }
+  #hint { position:absolute; left:50%; bottom:16%; transform:translateX(-50%); font-size:15px; letter-spacing:.06em; background:rgba(0,0,0,.55); padding:8px 16px; border-left:2px solid var(--amber); opacity:0; transition:opacity .4s; max-width:80vw; text-align:center; }
+  #hint.on { opacity:1; }
+  #objective { position:absolute; top:22px; left:26px; font-size:13px; letter-spacing:.2em; text-transform:uppercase; color:var(--amber); opacity:.85; }
+  #bl { position:absolute; left:26px; bottom:24px; width:230px; }
+  #hpBar { height:8px; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); }
+  #hpFill { height:100%; background:linear-gradient(90deg,#8d1f27,#d94a3d); width:100%; }
+  #steadies { margin-top:8px; font-size:12px; letter-spacing:.2em; opacity:.8; }
+  #br { position:absolute; right:26px; bottom:24px; text-align:right; }
+  #wname { font-size:12px; letter-spacing:.2em; opacity:.7; text-transform:uppercase; }
+  #ammo { font-size:30px; color:#f0e4c8; text-shadow:0 0 10px rgba(0,0,0,.8); }
+  #hushRing { position:absolute; right:26px; bottom:92px; width:46px; height:46px; border:2px solid rgba(255,255,255,.35); border-radius:50%; overflow:hidden; background:rgba(0,0,0,.4); }
+  #hushRing.active { border-color:var(--teal); box-shadow:0 0 12px var(--teal); }
+  #hushFill { position:absolute; bottom:0; left:0; right:0; background:rgba(95,183,196,.7); height:0; }
+  #debug { position:absolute; left:26px; top:48px; font-size:11px; opacity:.7; display:none; }
+  #debug.on { display:block; }
+  #end h1 { color:#d8d2c4; }
+  .vig { position:fixed; inset:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div id="objective"></div>
+  <div id="debug"></div>
+  <div id="xhair"></div>
+  <div id="hitmarker"></div>
+  <div id="hint"></div>
+  <div id="bl"><div id="hpBar"><div id="hpFill"></div></div><div id="steadies"></div></div>
+  <div id="hushRing" title="Hush Time"><div id="hushFill"></div></div>
+  <div id="br"><div id="wname"></div><div id="ammo"></div></div>
+</div>
+
+<div id="menu" class="panel on">
+  <h1 id="menuTitle">STATIC HOURS</h1>
+  <div class="sub">An original noir shooter · Vertical slice</div>
+  <button id="startBtn" disabled>Start</button>
+  <div id="loadStatus">Loading…</div>
+  <div class="opts">
+    <label>Look</label>
+    <span><label><input type="radio" name="look" value="modern"> Modern</label> &nbsp; <label><input type="radio" name="look" value="psx"> PSX (low-res)</label></span>
+    <label>Volume</label><input id="vol" type="range" min="0" max="1" step="0.05">
+    <label>Mouse sensitivity</label><input id="sens" type="range" min="0.3" max="2.5" step="0.1">
+  </div>
+  <div class="keys">WASD move · Mouse look · RMB aim · LMB fire · R reload · 1/2/3 weapons · SPACE Throw (dive) · SHIFT Hush Time · H Steadies · X swap shoulder · L toggle look · F3 debug · Esc pause</div>
+</div>
+
+<div id="end" class="panel"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

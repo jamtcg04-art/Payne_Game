@@ -1,3 +1,5 @@
+> **UPDATE 2026-11-30 — web pivot.** The Godot 4 build wasn't working out, so the game now runs **in the browser** (Three.js + Rapier + Vite). Read `10_web_pivot.md` first: it supersedes the engine, architecture and milestone files (01, 05, 06, 09). Design, mechanics, story, levels and licensing docs still apply. The Godot skeleton is kept for reference in `legacy-godot/`.
+
 # Project "Static Hours" (working title, a guess) — Game Plan
 
 Original third-person noir shooter set in a rain-and-snow-soaked city. Inspired by the *feel* of early bullet-time noir shooters and gritty open-city crime games. **No copied names, characters, levels, story beats or assets.**
