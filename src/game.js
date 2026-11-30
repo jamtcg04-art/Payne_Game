@@ -76,7 +76,7 @@ export class Game {
     this.scene.add(this.flash);
     this.flashT = 0;
 
-    this.asset = await loadCharacterAsset(`${import.meta.env.BASE_URL}assets/ual/UAL1_Standard.glb`);
+    this.asset = await loadCharacterAsset(window.__UAL_URL ?? `${import.meta.env.BASE_URL}assets/ual/UAL1_Standard.glb`);
     this.spawnAll();
     this.applyLook();
     this.bindInput();
@@ -206,7 +206,11 @@ export class Game {
     this.noLock = noLock;
     this.audio.init();
     this.audio.setVolume(this.settings.volume);
-    if (!noLock) this.canvas.requestPointerLock?.();
+    if (!noLock) {
+      // Pointer lock can be refused (embedded frames, some browsers): fall back to free mouse look.
+      document.addEventListener('pointerlockerror', () => { this.noLock = true; }, { once: true });
+      try { this.canvas.requestPointerLock?.()?.catch?.(() => { this.noLock = true; }); } catch { this.noLock = true; }
+    }
     this.state = 'playing';
     $('menu').classList.remove('on');
     $('hud').classList.add('on');
@@ -554,6 +558,11 @@ export class Game {
         inv.reserve -= take;
       }
     }
+    const lk = this.keys;
+    if (lk.has('ArrowLeft')) this.yaw += 2.2 * dt;
+    if (lk.has('ArrowRight')) this.yaw -= 2.2 * dt;
+    if (lk.has('ArrowUp')) this.pitch = clamp(this.pitch + 1.4 * dt, -1.1, 1.1);
+    if (lk.has('ArrowDown')) this.pitch = clamp(this.pitch - 1.4 * dt, -1.1, 1.1);
     const m = this.moveInput();
     if (p.diveT > 0) {
       p.diveT -= dt;
