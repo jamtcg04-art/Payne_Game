@@ -15,3 +15,11 @@ assets/third_party/*
 !assets/third_party/classic64/
 !assets/third_party/revline_props/
 !assets/third_party/ual/
+
+# Web build
+node_modules/
+dist/
+*.log
+
+dist-artifact/
+artifact-out/
