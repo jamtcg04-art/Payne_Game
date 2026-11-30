@@ -5,6 +5,7 @@ import { Character, Ragdoll, loadCharacterAsset } from './character.js';
 import { Post, Rain, Effects } from './fx.js';
 import { AudioFX } from './audio.js';
 import { WEAPONS } from './weapons.js';
+import { Autopilot } from './commands.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -46,6 +47,8 @@ export class Game {
     this.hintT = 0;
     this.fired = new Set();
     this.heartT = 0;
+    this.frozen = false;
+    this.lastLook = 0;
   }
 
   async init() {
@@ -78,6 +81,7 @@ export class Game {
 
     this.asset = await loadCharacterAsset(window.__UAL_URL ?? `${import.meta.env.BASE_URL}assets/ual/UAL1_Standard.glb`);
     this.spawnAll();
+    this.ap = new Autopilot(this);
     this.applyLook();
     this.bindInput();
     window.addEventListener('resize', () => this.applyLook());
@@ -154,8 +158,9 @@ export class Game {
   }
 
   bindInput() {
+    const typing = (e) => e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
     const down = (e) => {
-      if (e.repeat) return;
+      if (e.repeat || typing(e)) return;
       this.keys.add(e.code);
       if (this.state !== 'playing') {
         if (e.code === 'Enter' && (this.state === 'dead' || this.state === 'won')) location.reload();
@@ -176,10 +181,26 @@ export class Game {
       }
     };
     window.addEventListener('keydown', (e) => {
+      if (typing(e)) return;
+      if (e.code === 'Enter' && this.state === 'playing') { $('cmdInput').focus(); e.preventDefault(); return; }
       if (['Space', 'ShiftLeft', 'Tab', 'F3'].includes(e.code)) e.preventDefault();
       down(e);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    // touch: drag on the canvas to look around
+    let tp = null;
+    this.canvas.addEventListener('touchstart', (e) => { tp = e.touches[0]; }, { passive: true });
+    this.canvas.addEventListener('touchmove', (e) => {
+      if (!tp || this.state !== 'playing' || this.frozen) return;
+      const t = e.touches[0];
+      this.yaw -= (t.clientX - tp.clientX) * 0.006 * this.settings.sens;
+      this.pitch = clamp(this.pitch - (t.clientY - tp.clientY) * 0.005 * this.settings.sens, -1.1, 1.1);
+      tp = t;
+      this.lastLook = performance.now();
+    }, { passive: true });
+    this.canvas.addEventListener('click', () => {
+      if (this.state === 'playing' && !this.noLock && document.pointerLockElement !== this.canvas && !this.frozen) this.canvas.requestPointerLock?.();
+    });
     window.addEventListener('mousedown', (e) => {
       if (this.state !== 'playing') return;
       if (e.button === 0) this.mouse.left = true;
@@ -192,17 +213,31 @@ export class Game {
     window.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('mousemove', (e) => {
       if (this.state !== 'playing' || (document.pointerLockElement !== this.canvas && !this.noLock)) return;
+      this.lastLook = performance.now();
       this.yaw -= e.movementX * 0.0022 * this.settings.sens;
       this.pitch = clamp(this.pitch - e.movementY * 0.0022 * this.settings.sens, -1.1, 1.1);
     });
     document.addEventListener('pointerlockchange', () => {
-      if (document.pointerLockElement !== this.canvas && this.state === 'playing' && !this.noLock) this.pause();
+      if (document.pointerLockElement !== this.canvas && this.state === 'playing' && !this.noLock && !this.frozen) this.pause();
     });
     window.addEventListener('blur', () => { this.keys.clear(); this.mouse.left = this.mouse.right = false; });
   }
 
+  // Compact world snapshot for the command interpreter.
+  describeState() {
+    const p = this.player;
+    const r = (n) => Math.round(n * 10) / 10;
+    return {
+      you: { x: r(p.pos.x), z: r(p.pos.z), hp: Math.round(p.hp), steadies: p.steadies, weapon: p.cur, mag: this.inv.mag, reserve: this.inv.reserve, hushGauge: Math.round(p.gauge), slowmo: p.hushOn, inCover: this.ap.inCover, fireAtWill: this.ap.fireAtWill },
+      enemies: this.enemies.map((e, i) => ({ i, type: e.type, x: r(e.pos.x), z: r(e.pos.z), dist: r(e.pos.distanceTo(p.pos)), alive: e.hp > 0, alerted: e.state !== 'idle' })),
+      pickupsLeft: this.level.pickups.filter((k) => !k.taken).map((k) => ({ kind: k.kind, id: k.id, x: k.x, z: k.z })),
+      objective: 'reach the roof door at the end of the tenement hallway',
+    };
+  }
+
   // ---------- flow ----------
   start(noLock = false) {
+    noLock = noLock || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
     this.noLock = noLock;
     this.audio.init();
     this.audio.setVolume(this.settings.volume);
@@ -214,7 +249,7 @@ export class Game {
     this.state = 'playing';
     $('menu').classList.remove('on');
     $('hud').classList.add('on');
-    this.say('WASD move · Mouse look · RMB aim · LMB fire · R reload', 6);
+    this.say('Type or speak orders below: "attack the nearest thug", "take cover", "go to the lobby".', 7);
     this.objective('Get to the roof.');
   }
 
@@ -276,6 +311,21 @@ export class Game {
     this.pchar.lock = 0;
     this.pchar.once('Roll', { dur: 0.8 });
     this.say('THROW — Hush Time engaged. Shoot while airborne.', 3);
+  }
+
+  setHush(on) {
+    const p = this.player;
+    p.hushOn = on && p.gauge > 5;
+  }
+
+  // Freeze the whole simulation (typing, listening, waiting for Claude).
+  setFrozen(f) {
+    if (this.frozen === f) return;
+    this.frozen = f;
+    this.mouse.left = this.mouse.right = false;
+    const c = this.audio.ctx;
+    if (c) (f ? c.suspend() : c.resume()).catch?.(() => {});
+    $('frozen').classList.toggle('on', f);
   }
 
   useSteady() {
@@ -469,7 +519,7 @@ export class Game {
       this.pragdoll = new Ragdoll(this.R, this.world, this.pchar, p.vel.clone());
       this.pragdoll.impulse('spine_02', d, 5);
       document.exitPointerLock?.();
-      $('end').innerHTML = '<h1>YOU DIED</h1><p>Press Enter to try again.</p>';
+      $('end').innerHTML = '<h1>YOU DIED</h1><p><button onclick="location.reload()" style="pointer-events:auto">Try again</button></p>';
       $('end').classList.add('on');
     }
   }
@@ -478,7 +528,7 @@ export class Game {
   frame(dtReal) {
     dtReal = Math.min(dtReal, 0.05);
     const live = this.state === 'playing' || this.state === 'dead' || this.state === 'won';
-    if (live) this.step(dtReal);
+    if (live && !this.frozen) this.step(dtReal);
     else if (this.state === 'title' || this.state === 'paused') this.menuCam(dtReal);
     this.post.render(dtReal);
   }
@@ -546,7 +596,23 @@ export class Game {
     const p = this.player;
     const w = this.weapon;
     const inv = this.inv;
-    const aiming = this.mouse.right || p.aimT > 0;
+    const ap = this.ap.control(dt);
+    let apFire = false;
+    if (ap.aim) {
+      const h = this.headPos();
+      const dx = ap.aim.x - h.x, dz = ap.aim.z - h.z, dy = ap.aim.y - h.y;
+      const ty = Math.atan2(dx, dz);
+      const tpitch = Math.atan2(dy, Math.hypot(dx, dz));
+      this.yaw = lerpAngle(this.yaw, ty, Math.min(1, dt * 10));
+      this.pitch += (tpitch - this.pitch) * Math.min(1, dt * 10);
+      const err = Math.abs(((ty - this.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI);
+      apFire = ap.fire && err < 0.08;
+    } else if (ap.move && performance.now() - this.lastLook > 2000) {
+      this.yaw = lerpAngle(this.yaw, Math.atan2(ap.move.x, ap.move.z), Math.min(1, dt * 2.5));
+    }
+    const wantFire = this.mouse.left || apFire;
+    const aiming = this.mouse.right || p.aimT > 0 || !!ap.aim;
+    p.crouch = ap.crouch;
     p.aimT = Math.max(0, p.aimT - dt);
     p.fireT = Math.max(0, p.fireT - dt);
     if (p.reloadT > 0) {
@@ -563,13 +629,13 @@ export class Game {
     if (lk.has('ArrowRight')) this.yaw -= 2.2 * dt;
     if (lk.has('ArrowUp')) this.pitch = clamp(this.pitch + 1.4 * dt, -1.1, 1.1);
     if (lk.has('ArrowDown')) this.pitch = clamp(this.pitch - 1.4 * dt, -1.1, 1.1);
-    const m = this.moveInput();
+    const m = ap.move ? ap.move.clone() : this.moveInput();
     if (p.diveT > 0) {
       p.diveT -= dt;
       const k = clamp(p.diveT / 0.8, 0, 1);
       p.vel.copy(p.diveDir).multiplyScalar(2 + 7 * k);
     } else {
-      const speed = this.mouse.right ? 2.4 : p.reloadT > 0 ? 3.2 : 4.4;
+      const speed = this.mouse.right ? 2.4 : p.reloadT > 0 ? 3.2 : ap.aim && ap.move ? 3.2 : 4.4;
       const tv = m.clone().multiplyScalar(speed);
       p.vel.lerp(tv, Math.min(1, dt * 11));
     }
@@ -578,25 +644,26 @@ export class Game {
     // facing
     const moving = p.vel.lengthSq() > 0.4;
     if (p.diveT > 0) { /* keep dive facing */ }
-    else if (aiming || this.mouse.left) p.face = lerpAngle(p.face, this.yaw, Math.min(1, dt * 16));
+    else if (aiming || wantFire) p.face = lerpAngle(p.face, this.yaw, Math.min(1, dt * 16));
     else if (moving) p.face = lerpAngle(p.face, Math.atan2(p.vel.x, p.vel.z), Math.min(1, dt * 12));
     // animation
     if (p.diveT <= 0) {
       if (p.reloadT > 0) { /* once() handles it */ }
-      else if (moving && (aiming || this.mouse.left)) this.pchar.play('Walk_Loop', { speed: 1.1 });
+      else if (p.crouch && !moving) this.pchar.play('Crouch_Idle_Loop');
+      else if (moving && (aiming || wantFire)) this.pchar.play('Walk_Loop', { speed: 1.1 });
       else if (moving) this.pchar.play('Jog_Fwd_Loop', { speed: clamp(p.vel.length() / 4.4, 0.6, 1.1) });
-      else if (aiming || this.mouse.left) this.pchar.play('Pistol_Aim_Neutral');
+      else if (aiming || wantFire) this.pchar.play('Pistol_Aim_Neutral');
       else this.pchar.play('Pistol_Idle_Loop');
     }
     this.pchar.update(dtWorld > 0 ? dt : dt);
     this.pchar.root.position.copy(p.pos);
     this.pchar.root.rotation.y = p.face;
     if (this.pchar.gun) this.pchar.gun.visible = true;
-    if (this.mouse.left && (w.auto || !this.firedThisClick)) {
+    if (wantFire && (w.auto || apFire || !this.firedThisClick)) {
       this.fire();
       if (!w.auto) this.firedThisClick = true;
     }
-    if (!this.mouse.left) this.firedThisClick = false;
+    if (!wantFire) this.firedThisClick = false;
   }
 
   updateEnemy(e, dt) {
@@ -650,7 +717,7 @@ export class Game {
 
   enemyShoot(e, eye, target, dist) {
     const p = this.player;
-    const chance = clamp(0.62 - dist * 0.017, 0.12, 0.5) * (p.diveT > 0 ? 0.45 : 1);
+    const chance = clamp(0.62 - dist * 0.017, 0.12, 0.5) * (p.diveT > 0 ? 0.45 : 1) * (p.crouch ? 0.6 : 1);
     const hit = Math.random() < chance;
     const aim = target.clone();
     if (!hit) aim.add(new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 3));
@@ -734,7 +801,7 @@ export class Game {
     const s = this.stats;
     const acc = s.shots ? Math.round((s.hits / s.shots) * 100) : 0;
     const t = `${Math.floor(s.t / 60)}:${String(Math.floor(s.t % 60)).padStart(2, '0')}`;
-    $('end').innerHTML = `<h1>SLICE COMPLETE</h1><p>Time ${t} · Kills ${s.kills}/${this.enemies.length} · Accuracy ${acc}%</p><p>Press Enter to play again.</p>`;
+    $('end').innerHTML = `<h1>SLICE COMPLETE</h1><p>Time ${t} · Kills ${s.kills}/${this.enemies.length} · Accuracy ${acc}%</p><p><button onclick="location.reload()" style="pointer-events:auto">Play again</button></p>`;
     $('end').classList.add('on');
   }
 

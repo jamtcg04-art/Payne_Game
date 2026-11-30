@@ -46,6 +46,26 @@
   #debug.on { display:block; }
   #end h1 { color:#d8d2c4; }
   .vig { position:fixed; inset:0; pointer-events:none; }
+
+  #cmd { position:fixed; left:0; right:0; bottom:0; padding:8px max(12px, env(safe-area-inset-left,0px)) max(10px, env(safe-area-inset-bottom,0px)); pointer-events:auto; z-index:5; background:linear-gradient(transparent, rgba(3,5,8,.78) 40%); display:none; font-family: 'Courier New', monospace; }
+  #hud.on ~ #cmd, #cmd.on { display:block; }
+  #cmdLog { min-height:0; max-height:84px; overflow:hidden; font-size:12px; line-height:1.45; margin-bottom:6px; display:flex; flex-direction:column; justify-content:flex-end; }
+  #cmdLog div { opacity:.9; text-shadow:0 0 6px #000; animation: fadeline 9s forwards; }
+  #cmdLog .me { color:var(--amber); } #cmdLog .sys { color:var(--teal); }
+  @keyframes fadeline { 0%,70% { opacity:.95 } 100% { opacity:0 } }
+  #chips { display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; scrollbar-width:none; }
+  #chips button { padding:7px 12px; font-size:11px; letter-spacing:.12em; white-space:nowrap; background:rgba(5,7,10,.7); }
+  #cmdForm { display:flex; gap:6px; }
+  #cmdInput { flex:1; min-width:0; background:rgba(5,7,10,.85); color:#efe6d0; border:1px solid rgba(232,165,83,.55); padding:11px 12px; font:inherit; font-size:16px; border-radius:0; }
+  #cmdInput:focus { outline:none; border-color:var(--amber); box-shadow:0 0 0 1px var(--amber); }
+  #cmdForm button { padding:0 14px; letter-spacing:.14em; font-size:12px; }
+  #mic { display:flex; align-items:center; justify-content:center; width:46px; padding:0; }
+  #mic.on { background:var(--red); border-color:var(--red); color:#fff; }
+  #mic svg { width:18px; height:18px; fill:currentColor; }
+  #frozen { position:fixed; inset:0; display:none; pointer-events:none; z-index:4; box-shadow: inset 0 0 120px rgba(95,183,196,.35); background:rgba(5,10,16,.25); }
+  #frozen.on { display:block; }
+  #frozen span { position:absolute; top:14px; left:50%; transform:translateX(-50%); font:12px 'Courier New', monospace; letter-spacing:.3em; color:var(--teal); background:rgba(0,0,0,.6); padding:5px 12px; }
+  @media (max-width: 700px) { #bl { bottom:128px; left:14px; width:170px; } #br { bottom:128px; right:14px; } #hushRing { bottom:190px; right:14px; } #objective { left:14px; top:12px; font-size:11px; } #hint { bottom:30%; font-size:13px; } #ammo { font-size:22px; } }
 </style>
 </head>
 <body>
@@ -73,7 +93,31 @@
     <label>Volume</label><input id="vol" type="range" min="0" max="1" step="0.05">
     <label>Mouse sensitivity</label><input id="sens" type="range" min="0.3" max="2.5" step="0.1">
   </div>
-  <div class="keys">WASD move · Mouse look · RMB aim · LMB fire · R reload · 1/2/3 weapons · SPACE Throw (dive) · SHIFT Hush Time · H Steadies · X swap shoulder · L toggle look · F3 debug · Esc pause · Arrow keys also look</div>
+  <div class="keys">Type or speak orders (or tap the chips) · WASD move · Mouse look · RMB aim · LMB fire · R reload · 1/2/3 weapons · SPACE Throw (dive) · SHIFT Hush Time · H Steadies · X swap shoulder · L toggle look · F3 debug · Esc pause · Arrow keys also look</div>
+</div>
+
+
+<div id="frozen"><span>TIME FROZEN</span></div>
+<div id="cmd">
+  <div id="cmdLog"></div>
+  <div id="chips">
+    <button type="button" data-cmd="attack the nearest enemy">Attack</button>
+    <button type="button" data-cmd="clear the area">Clear all</button>
+    <button type="button" data-cmd="take cover">Cover</button>
+    <button type="button" data-cmd="heal">Heal</button>
+    <button type="button" data-cmd="slow motion">Slow-mo</button>
+    <button type="button" data-cmd="dive">Dive</button>
+    <button type="button" data-cmd="reload">Reload</button>
+    <button type="button" data-cmd="explore">Explore</button>
+    <button type="button" data-cmd="grab the nearest weapon">Weapon</button>
+    <button type="button" data-cmd="go to the roof">Roof</button>
+    <button type="button" data-cmd="stop">Stop</button>
+  </div>
+  <form id="cmdForm" autocomplete="off">
+    <input id="cmdInput" type="text" enterkeyhint="send" placeholder="Give an order: take cover, then kill the gunman" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button type="button" id="mic" title="Speak an order" hidden><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg></button>
+    <button type="submit" id="sendBtn">Send</button>
+  </form>
 </div>
 
 <div id="end" class="panel"></div>

@@ -1,6 +1,7 @@
 // Persisted settings. localStorage can be unavailable (private mode), so every access is guarded.
 const KEY = 'static-hours-settings-v1';
-const defaults = { look: 'modern', volume: 0.7, sens: 1, scale: 1 };
+const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const defaults = { look: coarse ? 'psx' : 'modern', volume: 0.7, sens: 1, scale: coarse ? 0.65 : 1 };
 
 export function loadSettings() {
   let saved = {};
